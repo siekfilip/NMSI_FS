@@ -313,6 +313,9 @@ class PathFollower(Node):
                         point.pose.position.y = y + t * dy
                         point.pose.position.z = (start.pose.position.z
                                                  + t * (end.pose.position.z - start.pose.position.z))
+
+                        self.choose_action(point)
+                        
                         return point
             end = start
         self.get_logger().warning('Cannot find head point: path does not intersect the lookahead circle')
@@ -326,20 +329,45 @@ class PathFollower(Node):
     # TODO 1: Zamień obserwację na dyskretny stan; nie używaj brakujących ani niefinitywnych wartości.
     def discretize_state(self, observation: list[float]) -> tuple[int, ...]:
         discreet_state = []
-        for element in observation:
-            discreet_element = 100000 * element #jak to zdyskretyzować
-            discreet_state.append(discreet_element)
+        (x, y) = observation
+        radian_rotation = math.atan2(y, x)
+        degree_rotation = math.degrees(radian_rotation)
+
+        if(degree_rotation > 60 and degree_rotation <= 90):
+            return 'Hard Right'
+        elif(degree_rotation > 30 and degree_rotation <= 60):
+            return 'Medium Right'
+        elif(degree_rotation > 15 and degree_rotation <= 30):
+            return 'Light Right'
+        elif(degree_rotation > 5 and degree_rotation <= 15):
+            return 'Lightest Right'
+        elif(degree_rotation >= -5  and degree_rotation <= 5):
+            return 'Forward'     
+        elif(degree_rotation < -5 and degree_rotation >= -15):
+            return 'Lightest Left'
+        elif(degree_rotation < -15 and degree_rotation >= -30):
+            return 'Light Left'
+        elif(degree_rotation < -30 and degree_rotation >= -60):
+            return 'Medium Left'
+        elif(degree_rotation < -60 and degree_rotation >= -90):
+            return 'Hard Left'    
+             
         
-        return (discreet_state)
+        print(f'Radians: {radian_rotation} rad'
+              f'Degrees: {degree_rotation} *')
+
 
     # TODO 2: Wybierz akcję epsilon-zachłannie; poza uczeniem wybieraj najlepszą akcję.
-    def choose_action(self, state: tuple[int, ...]) -> int:
-
+    def choose_action(self, observation) -> int:
+        state = self.discretize_state(observation)
+        self.execute_action(state)
         return 0
 
     # TODO 3: Sprawdź numer akcji, zamień go na prędkości i opublikuj na /cmd_vel.
     def execute_action(self, action: int) -> None:
-
+        Twist.twist.angular.z = sign * angular_component * max_angle_vel
+        Twist.twist.linear.x = math.(linear_component * max_linear_vel, linear_scaled)
+        self.publisher.publish(twist)
         pass
 
     # TODO 4: Zaktualizuj Q-tablicę, uwzględniając stan terminalny.
