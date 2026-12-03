@@ -6,6 +6,7 @@ import random
 import time
 from enum import Enum, auto
 
+from dataclasses import dataclass
 from geometry_msgs.msg import PoseStamped, PoseWithCovarianceStamped, Twist
 from nav_msgs.msg import OccupancyGrid, Path
 import rclpy
@@ -32,6 +33,7 @@ class TrainingPhase(Enum):
 class PathFollower(Node):
     def __init__(self) -> None:
         super().__init__('path_follower')
+        self.get_logger().info(f'PathFollower_CHECK')
 
         self.epsilon = self.declare_parameter('epsilon', 0.2).value
         self.reset_settle_time = self.declare_parameter('reset_settle_time', 1.0).value
@@ -314,8 +316,7 @@ class PathFollower(Node):
                         point.pose.position.z = (start.pose.position.z
                                                  + t * (end.pose.position.z - start.pose.position.z))
 
-                        self.choose_action(point)
-                        
+                                              
                         return point
             end = start
         self.get_logger().warning('Cannot find head point: path does not intersect the lookahead circle')
@@ -353,20 +354,39 @@ class PathFollower(Node):
             return 'Hard Left'    
              
         
-        print(f'Radians: {radian_rotation} rad'
+        self.get_logger().info(f'Radians: {radian_rotation} rad'
               f'Degrees: {degree_rotation} *')
 
 
     # TODO 2: Wybierz akcję epsilon-zachłannie; poza uczeniem wybieraj najlepszą akcję.
+    @dataclass
+    class Action():
+        angular_z: float
+        linear_x: float
+
     def choose_action(self, observation) -> int:
         state = self.discretize_state(observation)
-        self.execute_action(state)
+        # testowe 3 akcje
+        action = self.Action
+        if 'Right' in state:
+            action.angular_z = 1.0
+            action.linear_x = 1.0
+        if 'Left' in state:
+            action.angular_z = -1.0
+            action.linear_x = 1.0
+        else:
+            action.angular_z = 0.0
+            action.linear_x = 1.0
+
+        self.execute_action(action)
         return 0
 
     # TODO 3: Sprawdź numer akcji, zamień go na prędkości i opublikuj na /cmd_vel.
     def execute_action(self, action: int) -> None:
-        Twist.twist.angular.z = sign * angular_component * max_angle_vel
-        Twist.twist.linear.x = math.(linear_component * max_linear_vel, linear_scaled)
+        twist = Twist()
+        atan = math.atan2()
+        twist.angular.z = action.angular_z
+        twist.linear.x = action.linear_x
         self.publisher.publish(twist)
         pass
 
@@ -389,7 +409,9 @@ class PathFollower(Node):
     # TODO 7: Jeden krok uczenia. Obsłuż brak punktu trasy i wyjątki TF przed wyborem akcji.
     # Zakończ epizod za pomocą finish_episode("powód"); nie twórz pętli kroków.
     def learning_loop(self) -> None:
-
+        
+        point = (self.find_head_point.position.x, self.find_head_point.position.y)
+        self.choose_action(point)
         pass
 
 
