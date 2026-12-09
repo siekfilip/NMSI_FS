@@ -33,7 +33,10 @@ class TrainingPhase(Enum):
 class PathFollower(Node):
     def __init__(self) -> None:
         super().__init__('path_follower')
-        self.get_logger().info(f'PathFollower_CHECK')
+        #self.get_logger().info(f'PathFollower_CHECK')
+        #Parametry uczenia
+        self.alpha = self.declare_parameter('alpha', 0.1).value
+        self.gamma = self.declare_parameter('gamma', 0.95).value
 
         self.epsilon = self.declare_parameter('epsilon', 0.2).value
         self.reset_settle_time = self.declare_parameter('reset_settle_time', 1.0).value
@@ -95,7 +98,7 @@ class PathFollower(Node):
         self.amcl_update_client = self.create_client(Empty, '/request_nomotion_update')
         self.tf_buffer = Buffer()
         self.tf_listener = TransformListener(self.tf_buffer, self)
-        self.timer = self.create_timer(0.1, self.follow_path)
+        self.timer = self.create_timer(1, self.follow_path) # TODO zmiana kroku na 0.1 oryginalne
 
     def path_callback(self, path: Path) -> None:
         if not path.poses:
@@ -175,6 +178,7 @@ class PathFollower(Node):
         return response
 
     def follow_path(self) -> None:
+        '''
         if self.training and self.path is None:
             self.prepare_training_episode()
             return
@@ -182,6 +186,7 @@ class PathFollower(Node):
             return
         if (self.get_clock().now() - self.path_received_at).nanoseconds < self.path_settle_time * 1e9:
             return
+        '''
         self.learning_loop()
 
     def prepare_training_episode(self) -> None:
@@ -330,7 +335,9 @@ class PathFollower(Node):
     # TODO 1: Zamień obserwację na dyskretny stan; nie używaj brakujących ani niefinitywnych wartości.
     def discretize_state(self, observation: list[float]) -> tuple[int, ...]:
         discreet_state = []
-        (x, y) = observation
+        #(x, y) = observation
+        x = 1
+        y = 2
         radian_rotation = math.atan2(y, x)
         degree_rotation = math.degrees(radian_rotation)
 
@@ -365,18 +372,36 @@ class PathFollower(Node):
         linear_x: float
 
     def choose_action(self, observation) -> int:
-        state = self.discretize_state(observation)
+        if(observation!=None):
+            state = self.discretize_state(observation)
+        else:
+            return 0
         # testowe 3 akcje
+        sign = 0.0
         action = self.Action
         if 'Right' in state:
-            action.angular_z = 1.0
+            sign = 1.0
+            action.angular_z = sign * 1.0
             action.linear_x = 1.0
-        if 'Left' in state:
-            action.angular_z = -1.0
+        elif 'Left' in state:
+            sign = -1.0
+            action.angular_z = sign * 1.0
             action.linear_x = 1.0
+        elif 'Lightest' in state:
+            action.angular_z = sign * 1.2
+            action.linear_x = 1.0
+        elif 'Light' in state: 
+            action.angular_z = sign * 1.4
+            action.linear_x = 0.9       
+        elif 'Medium' in state:
+            action.angular_z = sign * 2.0
+            action.linear_x = 0.8
+        elif 'Hard' in state:
+            action.angular_z = sign * 2.5
+            action.linear_x = 0.6         
         else:
             action.angular_z = 0.0
-            action.linear_x = 1.0
+            action.linear_x = 1.5
 
         self.execute_action(action)
         return 0
@@ -384,7 +409,7 @@ class PathFollower(Node):
     # TODO 3: Sprawdź numer akcji, zamień go na prędkości i opublikuj na /cmd_vel.
     def execute_action(self, action: int) -> None:
         twist = Twist()
-        atan = math.atan2()
+        #atan = math.atan2()
         twist.angular.z = action.angular_z
         twist.linear.x = action.linear_x
         self.publisher.publish(twist)
@@ -393,24 +418,70 @@ class PathFollower(Node):
     # TODO 4: Zaktualizuj Q-tablicę, uwzględniając stan terminalny.
     def update_q_table(self, state: tuple[int, ...], action: int, reward: float,
                        next_state: tuple[int, ...], terminal: bool) -> None:
+        if state not in self.q_table:
+            self.q_table[state] = [0.0] * self.action_count
 
+        current_q = self.q_table[state][action]
+
+        if terminal:
+            future_q = 0.0
+        else:
+            if next_state not in self.q_table:
+                self.q_table[next_state] = [0.0] * self.action_count
+            future_q = max(self.q_table[next_state])
+        
+        new_q = current_q + self.alpha * (reward + self.gamma * future_q - current_q)
+
+        self.q_table[state][action] = new_q
+        
         pass
 
     # TODO 5 i 6: Zapisz i wczytaj Q-tablicę w tym samym formacie.
     # Brak lub pusty plik oznacza pustą tablicę; niepoprawne wiersze odrzucaj w całości.
     def save_q_table(self, filename: str) -> None:
+        try:
+            with open(filename, 'w', encoding='utf-8') as file:
 
+
+
+
+        except        
         pass
 
     def load_q_table(self, filename: str) -> None:
+        self.q_table.clear()
 
+        try:
+            with open(filename, 'r', encoding='utf-8') as file:
+                for line_number, line in enumerate(file, start=1):
+                if not line.strip():
+                    continue
+        except FileNotFoundError:
+            self.get_logger().info(
+            f'Q-table file not found: {filename}. Starting with empty table.'
+        )
+        except OSError as exc:
+            self.get_logger().warning(
+                f'Cannot read Q-table: {exc}. Starting with empty table.'
+            )
+        
+        self.get_logger().info(
+        f'Q-table loaded: {len(self.q_table)} states from {filename}'
+    )       
         pass
 
     # TODO 7: Jeden krok uczenia. Obsłuż brak punktu trasy i wyjątki TF przed wyborem akcji.
     # Zakończ epizod za pomocą finish_episode("powód"); nie twórz pętli kroków.
     def learning_loop(self) -> None:
+        self.get_logger().info(f'Learning loop CHECK')
+        pose = self.find_head_point()
+
+        # no head point exception
+        if(pose == None):
+            return
         
-        point = (self.find_head_point.position.x, self.find_head_point.position.y)
+        self.get_logger().info(f'Return find_head_point: {pose}')
+        point = (pose.pose.position.x, pose.pose.position.y)
         self.choose_action(point)
         pass
 
