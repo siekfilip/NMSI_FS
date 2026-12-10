@@ -34,6 +34,7 @@ class PathFollower(Node):
     def __init__(self) -> None:
         super().__init__('path_follower')
         #self.get_logger().info(f'PathFollower_CHECK')
+
         #Parametry uczenia
         self.alpha = self.declare_parameter('alpha', 0.1).value
         self.gamma = self.declare_parameter('gamma', 0.95).value
@@ -52,6 +53,7 @@ class PathFollower(Node):
         self.fixed_frame = 'map'
         self.robot_frame = 'base_link'
         self.head_radius = 0.4
+
         # TODO: dobierz liczbę akcji i utrzymaj zgodność tablicy Q oraz formatu pliku.
 
         
@@ -187,7 +189,16 @@ class PathFollower(Node):
         if (self.get_clock().now() - self.path_received_at).nanoseconds < self.path_settle_time * 1e9:
             return
         '''
-        self.learning_loop()
+        pose = self.find_head_point()
+        if(pose != None):
+            if pose == self.global_to_local(self.path.poses[-1]):
+                self.get_logger().info(f'Finished')
+                action = self.Action
+                action.angular_z = 0.0
+                action.linear_x = 0.0
+                self.execute_action(action)
+                return 10
+            self.learning_loop()
 
     def prepare_training_episode(self) -> None:
         elapsed = time.monotonic() - self.phase_started
@@ -335,17 +346,17 @@ class PathFollower(Node):
     # TODO 1: Zamień obserwację na dyskretny stan; nie używaj brakujących ani niefinitywnych wartości.
     def discretize_state(self, observation: list[float]) -> tuple[int, ...]:
         discreet_state = []
-        #(x, y) = observation
-        x = 1
-        y = 2
+        (x, y) = observation
+        #x = observation.pose.position.x
+        #y = observation.pose.position.y
         radian_rotation = math.atan2(y, x)
         degree_rotation = math.degrees(radian_rotation)
 
-        if(degree_rotation > 60 and degree_rotation <= 90):
+        if(degree_rotation > 90 and degree_rotation <= 180):
             return 'Hard Right'
-        elif(degree_rotation > 30 and degree_rotation <= 60):
+        elif(degree_rotation > 45 and degree_rotation <= 90):
             return 'Medium Right'
-        elif(degree_rotation > 15 and degree_rotation <= 30):
+        elif(degree_rotation > 15 and degree_rotation <= 45):
             return 'Light Right'
         elif(degree_rotation > 5 and degree_rotation <= 15):
             return 'Lightest Right'
@@ -353,11 +364,11 @@ class PathFollower(Node):
             return 'Forward'     
         elif(degree_rotation < -5 and degree_rotation >= -15):
             return 'Lightest Left'
-        elif(degree_rotation < -15 and degree_rotation >= -30):
+        elif(degree_rotation < -15 and degree_rotation >= -45):
             return 'Light Left'
-        elif(degree_rotation < -30 and degree_rotation >= -60):
+        elif(degree_rotation < -45 and degree_rotation >= -90):
             return 'Medium Left'
-        elif(degree_rotation < -60 and degree_rotation >= -90):
+        elif(degree_rotation < -90 and degree_rotation >= -180):
             return 'Hard Left'    
              
         
@@ -379,6 +390,10 @@ class PathFollower(Node):
         # testowe 3 akcje
         sign = 0.0
         action = self.Action
+        actions = []
+
+        #action_1 = action.
+        #TODO zrobić hardcoded akcje, a q_learning ma z nich wybierać
         if 'Right' in state:
             sign = 1.0
             action.angular_z = sign * 1.0
@@ -387,7 +402,8 @@ class PathFollower(Node):
             sign = -1.0
             action.angular_z = sign * 1.0
             action.linear_x = 1.0
-        elif 'Lightest' in state:
+        
+        if 'Lightest' in state:
             action.angular_z = sign * 1.2
             action.linear_x = 1.0
         elif 'Light' in state: 
@@ -441,11 +457,15 @@ class PathFollower(Node):
     def save_q_table(self, filename: str) -> None:
         try:
             with open(filename, 'w', encoding='utf-8') as file:
+                for state, q_values in sorted(self.q_table.items()):
+                    test = 0
 
 
 
-
-        except        
+        except OSError as exc:
+            self.get_logger().warning(
+                f'Cannot read Q-table: {exc}. Starting with empty table.'
+            )
         pass
 
     def load_q_table(self, filename: str) -> None:
@@ -454,8 +474,8 @@ class PathFollower(Node):
         try:
             with open(filename, 'r', encoding='utf-8') as file:
                 for line_number, line in enumerate(file, start=1):
-                if not line.strip():
-                    continue
+                    if not line.strip():
+                        continue
         except FileNotFoundError:
             self.get_logger().info(
             f'Q-table file not found: {filename}. Starting with empty table.'
@@ -480,8 +500,9 @@ class PathFollower(Node):
         if(pose == None):
             return
         
-        self.get_logger().info(f'Return find_head_point: {pose}')
+        
         point = (pose.pose.position.x, pose.pose.position.y)
+
         self.choose_action(point)
         pass
 
