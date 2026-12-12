@@ -180,7 +180,7 @@ class PathFollower(Node):
         return response
 
     def follow_path(self) -> None:
-        '''
+        
         if self.training and self.path is None:
             self.prepare_training_episode()
             return
@@ -188,7 +188,7 @@ class PathFollower(Node):
             return
         if (self.get_clock().now() - self.path_received_at).nanoseconds < self.path_settle_time * 1e9:
             return
-        '''
+        
         pose = self.find_head_point()
         if(pose != None):
             if pose == self.global_to_local(self.path.poses[-1]):
@@ -345,10 +345,9 @@ class PathFollower(Node):
 
     # TODO 1: Zamień obserwację na dyskretny stan; nie używaj brakujących ani niefinitywnych wartości.
     def discretize_state(self, observation: list[float]) -> tuple[int, ...]:
-        discreet_state = []
+
         (x, y) = observation
-        #x = observation.pose.position.x
-        #y = observation.pose.position.y
+
         radian_rotation = math.atan2(y, x)
         degree_rotation = math.degrees(radian_rotation)
 
@@ -387,53 +386,56 @@ class PathFollower(Node):
             state = self.discretize_state(observation)
         else:
             return 0
-        # testowe 3 akcje
-        sign = 0.0
-        action = self.Action
-        actions = []
 
-        #action_1 = action.
-        #TODO zrobić hardcoded akcje, a q_learning ma z nich wybierać
-        if 'Right' in state:
-            sign = 1.0
-            action.angular_z = sign * 1.0
-            action.linear_x = 1.0
-        elif 'Left' in state:
-            sign = -1.0
-            action.angular_z = sign * 1.0
-            action.linear_x = 1.0
-        
-        if 'Lightest' in state:
-            action.angular_z = sign * 1.2
-            action.linear_x = 1.0
-        elif 'Light' in state: 
-            action.angular_z = sign * 1.4
-            action.linear_x = 0.9       
-        elif 'Medium' in state:
-            action.angular_z = sign * 2.0
-            action.linear_x = 0.8
-        elif 'Hard' in state:
-            action.angular_z = sign * 2.5
-            action.linear_x = 0.6         
+        if state not in self.q_table[state]:
+            self.q_table[state] = [0.0] * self.action_count
+
+        q_values = self.q_table[state]
+
+        if self.training and self.random.random() < self.epsilon:
+
+            action = self.random.randrange(self.action_count)
+
+
         else:
-            action.angular_z = 0.0
-            action.linear_x = 1.5
+            max_q = max(q_values)
+            best_actions = [
+                i for i, value in enumerate(q_values)
+                if value == max_q
+            ]
+
+            action = self.random.choice(best_actions)
 
         self.execute_action(action)
-        return 0
+
+        return action
+
 
     # TODO 3: Sprawdź numer akcji, zamień go na prędkości i opublikuj na /cmd_vel.
     def execute_action(self, action: int) -> None:
+
         twist = Twist()
-        #atan = math.atan2()
-        twist.angular.z = action.angular_z
-        twist.linear.x = action.linear_x
+
+        actions = [
+            (0.8, 0.0),     # 0 - jazda do przodu
+            (0.6, 0.8),     # 1 - lekko w prawo
+            (0.6, -0.8),     # 2 - lekko w lewo
+            (0.3, 1.5),     # 3 - ostro w prawo
+            (0.3, -1.5)      # 4 - ostro w lewo
+        ]
+
+        linear_x, angular_z = actions[action]
+        
+        twist.angular.z = angular_z
+        twist.linear.x = linear_x
         self.publisher.publish(twist)
+
         pass
 
     # TODO 4: Zaktualizuj Q-tablicę, uwzględniając stan terminalny.
     def update_q_table(self, state: tuple[int, ...], action: int, reward: float,
                        next_state: tuple[int, ...], terminal: bool) -> None:
+        
         if state not in self.q_table:
             self.q_table[state] = [0.0] * self.action_count
 
