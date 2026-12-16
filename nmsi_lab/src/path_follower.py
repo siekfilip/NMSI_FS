@@ -460,9 +460,11 @@ class PathFollower(Node):
         try:
             with open(filename, 'w', encoding='utf-8') as file:
                 for state, q_values in sorted(self.q_table.items()):
-                    test = 0
-
-
+                    values = [
+                    str(len(state)),
+                    *(str(x) for x in state),
+                    *(format(float(q), '.17g') for q in q_values)
+                ]
 
         except OSError as exc:
             self.get_logger().warning(
@@ -478,6 +480,24 @@ class PathFollower(Node):
                 for line_number, line in enumerate(file, start=1):
                     if not line.strip():
                         continue
+
+                parts = line.split()
+
+                # Pierwsza wartość określa liczbę cech stanu
+                state_size = int(parts[0])
+                
+                state = tuple(
+                    int(value) for value in parts[1:1 + state_size]
+                )
+
+                q_values = [
+                    float(value)
+                    for value in parts[1 + state_size:]
+                ]
+
+                # Zapis poprawnego wiersza
+                self.q_table[state] = q_values
+                
         except FileNotFoundError:
             self.get_logger().info(
             f'Q-table file not found: {filename}. Starting with empty table.'
@@ -495,17 +515,93 @@ class PathFollower(Node):
     # TODO 7: Jeden krok uczenia. Obsłuż brak punktu trasy i wyjątki TF przed wyborem akcji.
     # Zakończ epizod za pomocą finish_episode("powód"); nie twórz pętli kroków.
     def learning_loop(self) -> None:
-        self.get_logger().info(f'Learning loop CHECK')
-        pose = self.find_head_point()
 
-        # no head point exception
-        if(pose == None):
+        if self.path is None or not self.path.poses:
+            self.stop_moving()
+            return
+        if self.collided is None:
+            self.stop_moving()
+            return
+
+        if self.collided:
+            if self.training and self.previous_state is not None:
+                self.update_q_table(
+                    self.previous_state,
+                    self.previous_action,
+                    self.collision_reward,
+                    (),
+                    terminal=True,
+                )
+            self.finish_episode('collision')
+            return
+
+        goal_local = self.global_to_local(self.path.poses[-1])
+        goal_distance = self.distance(goal_local)
+        head_point = self.find_head_point()
+
+        if goal_distance <= self.goal_tolerance:
+            if self.training and self.previous_state is not None:
+                self.update_q_table(
+                    self.previous_state,
+                    self.previous_action,
+                    self.goal_reward,
+                    (),
+                    terminal=True,
+                )
+            self.finish_episode('goal reached')
+            return
+
+        if head_point is None:
+            if self.training and self.previous_state is not None:
+                self.update_q_table(
+                    self.previous_state,
+                    self.previous_action,
+                    self.off_path_reward,
+                    (),
+                    terminal=True,
+                )
+            self.finish_episode('left the path')
             return
         
-        
-        point = (pose.pose.position.x, pose.pose.position.y)
+        observation = (
+            head_point.pose.position.x,
+            head_point.pose.position.y,
+        )
 
-        self.choose_action(point)
+        state = self.discretize_state(observation)
+        if state is None:
+            self.stop_moving()
+            self.get_logger().warning(
+                'Invalid state observation; no action selected',
+                throttle_duration_sec=5.0,
+            )
+
+        if self.training and self.previous_state is not None:
+            progress = 0.0
+            if self.previous_goal_distance is not None:
+                progress = self.previous_goal_distance - goal_distance
+
+            reward = self.step_penalty + self.progress_reward_scale * progress
+            self.update_q_table(
+                self.previous_state,
+                self.previous_action,
+                reward,
+                state,
+                terminal=False,
+            )
+
+            action = self.choose_action(observation)
+            if action < 0:
+                self.stop_moving()
+                return
+
+            if self.training:
+                self.previous_state = state
+                self.previous_action = action
+                self.previous_goal_distance = goal_distance
+
+        self.episode_steps += 1        
+
         pass
 
 
