@@ -231,9 +231,9 @@ class PathFollower(Node):
                     < self.reset_settle_time * 1e9):
                 return
             self.training_phase = TrainingPhase.NEED_GOAL
-        if self.training_phase == TrainingPhase.WAITING_FOR_PLAN and elapsed > 10.0:
+        if self.training_phase == TrainingPhase.WAITING_FOR_PLAN and elapsed > 2.0:
             self.failed_plans += 1
-            if self.failed_plans >= 5:
+            if self.failed_plans >= 3:
                 self.get_logger().warning(
                     f'No path after {self.failed_plans} attempts; resetting robot position')
                 self.training_phase = TrainingPhase.NEED_RESET
@@ -349,30 +349,27 @@ class PathFollower(Node):
         (x, y) = observation
 
         radian_rotation = math.atan2(y, x)
-        degree_rotation = math.degrees(radian_rotation)
+        angle_deg = math.degrees(radian_rotation)
+        if angle_deg <= -90.0:
+            bin_index = 0
+        elif angle_deg <= -45.0:
+            bin_index = 1
+        elif angle_deg <= -15.0:
+            bin_index = 2
+        elif angle_deg <= -5.0:
+            bin_index = 3
+        elif angle_deg <= 5.0:
+            bin_index = 4
+        elif angle_deg <= 15.0:
+            bin_index = 5
+        elif angle_deg <= 45.0:
+            bin_index = 6
+        elif angle_deg <= 90.0:
+            bin_index = 7
+        else:
+            bin_index = 8
 
-        if(degree_rotation > 90 and degree_rotation <= 180):
-            return 'Hard Right'
-        elif(degree_rotation > 45 and degree_rotation <= 90):
-            return 'Medium Right'
-        elif(degree_rotation > 15 and degree_rotation <= 45):
-            return 'Light Right'
-        elif(degree_rotation > 5 and degree_rotation <= 15):
-            return 'Lightest Right'
-        elif(degree_rotation >= -5  and degree_rotation <= 5):
-            return 'Forward'     
-        elif(degree_rotation < -5 and degree_rotation >= -15):
-            return 'Lightest Left'
-        elif(degree_rotation < -15 and degree_rotation >= -45):
-            return 'Light Left'
-        elif(degree_rotation < -45 and degree_rotation >= -90):
-            return 'Medium Left'
-        elif(degree_rotation < -90 and degree_rotation >= -180):
-            return 'Hard Left'    
-             
-        
-        self.get_logger().info(f'Radians: {radian_rotation} rad'
-              f'Degrees: {degree_rotation} *')
+        return (bin_index,)
 
 
     # TODO 2: Wybierz akcję epsilon-zachłannie; poza uczeniem wybieraj najlepszą akcję.
@@ -382,12 +379,13 @@ class PathFollower(Node):
         linear_x: float
 
     def choose_action(self, observation) -> int:
+        self.get_logger().info(f'Choose action CHECK')
         if(observation!=None):
             state = self.discretize_state(observation)
         else:
             return 0
 
-        if state not in self.q_table[state]:
+        if state not in self.q_table:
             self.q_table[state] = [0.0] * self.action_count
 
         q_values = self.q_table[state]
@@ -413,7 +411,7 @@ class PathFollower(Node):
 
     # TODO 3: Sprawdź numer akcji, zamień go na prędkości i opublikuj na /cmd_vel.
     def execute_action(self, action: int) -> None:
-
+        self.get_logger().info(f'Execute Action CHECK')
         twist = Twist()
 
         actions = [
@@ -515,14 +513,7 @@ class PathFollower(Node):
     # TODO 7: Jeden krok uczenia. Obsłuż brak punktu trasy i wyjątki TF przed wyborem akcji.
     # Zakończ epizod za pomocą finish_episode("powód"); nie twórz pętli kroków.
     def learning_loop(self) -> None:
-
-        if self.path is None or not self.path.poses:
-            self.stop_moving()
-            return
-        if self.collided is None:
-            self.stop_moving()
-            return
-
+        self.get_logger().info(f'Learning loop CHECK')
         if self.collided:
             if self.training and self.previous_state is not None:
                 self.update_q_table(
@@ -539,7 +530,7 @@ class PathFollower(Node):
         goal_distance = self.distance(goal_local)
         head_point = self.find_head_point()
 
-        if goal_distance <= self.goal_tolerance:
+        if goal_distance <= 0.4:
             if self.training and self.previous_state is not None:
                 self.update_q_table(
                     self.previous_state,
@@ -590,15 +581,15 @@ class PathFollower(Node):
                 terminal=False,
             )
 
-            action = self.choose_action(observation)
-            if action < 0:
-                self.stop_moving()
-                return
+        action = self.choose_action(observation)
+        if action < 0:
+            self.stop_moving()
+            return
 
-            if self.training:
-                self.previous_state = state
-                self.previous_action = action
-                self.previous_goal_distance = goal_distance
+        if self.training:
+            self.previous_state = state
+            self.previous_action = action
+            self.previous_goal_distance = goal_distance
 
         self.episode_steps += 1        
 
