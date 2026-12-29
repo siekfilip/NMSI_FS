@@ -36,15 +36,15 @@ class PathFollower(Node):
         #self.get_logger().info(f'PathFollower_CHECK')
 
         #Parametry uczenia
-        self.alpha = self.declare_parameter('alpha', 0.1).value
-        self.gamma = self.declare_parameter('gamma', 0.95).value
-        self.step_penalty = self.declare_parameter('self.step_penalty', -0.1).value
-        self.progress_reward_scale = self.declare_parameter('progress_reward_scale', 10.0).value
-        self.collision_reward = self.declare_parameter('collision_reward', -100.0).value
-        self.off_path_reward = self.declare_parameter('off_path_reward', -100.0).value
+        self.alpha = self.declare_parameter('alpha', 0.25).value # a = 0.25
+        self.gamma = self.declare_parameter('gamma', 0.97).value
+        self.step_penalty = self.declare_parameter('self.step_penalty', -0.01).value
+        self.progress_reward_scale = self.declare_parameter('progress_reward_scale', 5.0).value
+        self.collision_reward = self.declare_parameter('collision_reward', -200.0).value
+        self.off_path_reward = self.declare_parameter('off_path_reward', -150.0).value
         self.goal_reward = self.declare_parameter('goal_reward', 100.0).value
 
-        self.epsilon = self.declare_parameter('epsilon', 0.2).value
+        self.epsilon = self.declare_parameter('epsilon', 0.95).value # e = 95
         self.reset_settle_time = self.declare_parameter('reset_settle_time', 1.0).value
         self.path_settle_time = self.declare_parameter('path_settle_time', 1.0).value
         self.q_file = self.declare_parameter('q_file', 'q_table_path_only.txt').value
@@ -193,14 +193,7 @@ class PathFollower(Node):
             return
         if (self.get_clock().now() - self.path_received_at).nanoseconds < self.path_settle_time * 1e9:
             return
-        
-        pose = self.find_head_point()
-        if(pose != None):
-            if pose == self.global_to_local(self.path.poses[-1]):
-                self.get_logger().info(f'Finished')
-                self.stop_moving()
-                return 10
-            self.learning_loop()
+        self.learning_loop()
 
     def prepare_training_episode(self) -> None:
         elapsed = time.monotonic() - self.phase_started
@@ -346,21 +339,23 @@ class PathFollower(Node):
 
         radian_rotation = math.atan2(y, x)
         angle_deg = math.degrees(radian_rotation)
-        if angle_deg <= -90.0:
+        if angle_deg >= 165 or angle_deg <=-165:
+            bin_index = 9
+        elif angle_deg <= -120.0:
             bin_index = 0
-        elif angle_deg <= -45.0:
+        elif angle_deg <= -90.0:
             bin_index = 1
-        elif angle_deg <= -15.0:
+        elif angle_deg <= -45.0:
             bin_index = 2
-        elif angle_deg <= -5.0:
+        elif angle_deg <= -10.0:
             bin_index = 3
-        elif angle_deg <= 5.0:
+        elif angle_deg <= 10.0:
             bin_index = 4
-        elif angle_deg <= 15.0:
-            bin_index = 5
         elif angle_deg <= 45.0:
-            bin_index = 6
+            bin_index = 5
         elif angle_deg <= 90.0:
+            bin_index = 6
+        elif angle_deg <= 120.0:
             bin_index = 7
         else:
             bin_index = 8
@@ -371,8 +366,6 @@ class PathFollower(Node):
     # TODO 2: Wybierz akcję epsilon-zachłannie; poza uczeniem wybieraj najlepszą akcję.
 
     def choose_action(self, observation) -> int:
-
-        self.get_logger().info(f'Choose action CHECK')
 
         if(observation!=None):
             state = self.discretize_state(observation)
@@ -405,16 +398,16 @@ class PathFollower(Node):
 
     # TODO 3: Sprawdź numer akcji, zamień go na prędkości i opublikuj na /cmd_vel.
     def execute_action(self, action: int) -> None:
-        self.get_logger().info(f'Execute Action CHECK')
+
         
         twist = Twist()
 
         actions = [
-            (0.6, 0.0),     # 0 - jazda do przodu
-            (0.4, 0.8),     # 1 - lekko w prawo
-            (0.4, -0.8),     # 2 - lekko w lewo
-            (0.2, 1.5),     # 3 - ostro w prawo
-            (0.2, -1.5)      # 4 - ostro w lewo
+            (0.9, 0.0),     # 0 - jazda do przodu
+            (0.1, 1.0),     # 1 - lekko w prawo
+            (0.1, -1.0),     # 2 - lekko w lewo
+            (0.0, 2.0),     # 3 - ostro w prawo
+            (0.0, -2.0)      # 4 - ostro w lewo
         ]
 
         linear_x, angular_z = actions[action]
@@ -457,7 +450,9 @@ class PathFollower(Node):
                     str(len(state)),
                     *(str(x) for x in state),
                     *(format(float(q), '.17g') for q in q_values)
-                ]
+                    ]
+
+                    file.write(' '.join(values) + '\n')
 
         except OSError as exc:
             self.get_logger().warning(
@@ -470,7 +465,7 @@ class PathFollower(Node):
 
         try:
             with open(filename, 'r', encoding='utf-8') as file:
-                for line in enumerate(file, start=1):
+                for line_number, line in enumerate(file, start=1):
                     if not line.strip():
                         self.get_logger().warning(
                                         f'Cannot read Q-table: {exc}. Starting with empty table.'
@@ -511,7 +506,7 @@ class PathFollower(Node):
     # TODO 7: Jeden krok uczenia. Obsłuż brak punktu trasy i wyjątki TF przed wyborem akcji.
     # Zakończ epizod za pomocą finish_episode("powód"); nie twórz pętli kroków.
     def learning_loop(self) -> None:
-        self.get_logger().info(f'Learning loop CHECK')
+
         if self.collided:
             if self.training and self.previous_state is not None:
                 self.update_q_table(
@@ -540,9 +535,9 @@ class PathFollower(Node):
             self.finish_episode('goal reached')
             return
         head_point = self.find_head_point()
-        self.get_logger().info(f'B4 head point is NONE. CHECK')
+
         if head_point is None:
-            self.get_logger().info(f'Head point is NONE. CHECK')
+
             self.stop_moving()
             if self.training and self.previous_state is not None:
                 self.update_q_table(
@@ -559,7 +554,7 @@ class PathFollower(Node):
             head_point.pose.position.x,
             head_point.pose.position.y,
         )
-        self.get_logger().info(f'B4 discretize. CHECK')
+
         state = self.discretize_state(observation)
         if state is None:
             self.stop_moving()
@@ -581,7 +576,7 @@ class PathFollower(Node):
                 state,
                 terminal=False,
             )
-        self.get_logger().info(f'B4 choose action. CHECK')
+
         action = self.choose_action(observation)
         '''
         if action < 0:
@@ -593,7 +588,9 @@ class PathFollower(Node):
             self.previous_action = action
             self.previous_goal_distance = goal_distance
 
-        self.episode_steps += 1        
+        self.episode_steps += 1 
+        if(self.epsilon >= 0.3):
+            self.epsilon = self.epsilon * 0.95       
 
         pass
 
